@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>MarketPulse — NSE Intelligence Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0c0f;
+    --surface: #111318;
+    --card: #161a22;
+    --border: #1e2430;
+    --accent: #00e5a0;
+    --accent2: #ff6b6b;
+    --accent3: #5b8af7;
+    --text: #e8eaf0;
+    --muted: #5a6277;
+    --gold: #f5c542;
+    --font-head: 'Syne', sans-serif;
+    --font-mono: 'Space Mono', monospace;
+    --radius: 12px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-head);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Noise texture overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Top Header ── */
+  header {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(10,12,15,0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 32px;
+    height: 60px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  .logo {
+    font-size: 18px; font-weight: 800; letter-spacing: -0.5px;
+    color: var(--text);
+  }
+  .logo span { color: var(--accent); }
+
+  .header-right {
+    display: flex; align-items: center; gap: 16px;
+    font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+  }
+
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 2s infinite;
+    display: inline-block; margin-right: 5px;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.8); }
+  }
+
+  /* ── Layout ── */
+  .layout {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    min-height: calc(100vh - 60px);
+    position: relative; z-index: 1;
+  }
+
+  /* ── Sidebar ── */
+  aside {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 20px 0;
+    overflow-y: auto;
+  }
+
+  .sidebar-title {
+    font-size: 10px; font-weight: 600; letter-spacing: 2px;
+    color: var(--muted); text-transform: uppercase;
+    padding: 0 20px 12px;
+  }
+
+  .company-item {
+    padding: 11px 20px;
+    cursor: pointer;
+    transition: all 0.15s;
+    border-left: 3px solid transparent;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .company-item:hover { background: var(--card); border-left-color: var(--muted); }
+  .company-item.active {
+    background: rgba(0,229,160,0.07);
+    border-left-color: var(--accent);
+  }
+
+  .company-sym {
+    font-family: var(--font-mono); font-size: 13px; font-weight: 700;
+    color: var(--text);
+  }
+  .company-item.active .company-sym { color: var(--accent); }
+  .company-name-sm { font-size: 10px; color: var(--muted); }
+
+  .company-return {
+    font-family: var(--font-mono); font-size: 11px; margin-left: auto;
+  }
+
+  /* ── Main Content ── */
+  main {
+    padding: 24px;
+    display: flex; flex-direction: column; gap: 20px;
+    overflow-y: auto;
+  }
+
+  /* ── Stats Row ── */
+  .stats-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+  }
+
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    position: relative; overflow: hidden;
+    opacity: 0; transform: translateY(10px);
+    transition: opacity 0.4s, transform 0.4s;
+  }
+  .stat-card.visible { opacity: 1; transform: translateY(0); }
+
+  .stat-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  }
+  .stat-card:nth-child(1)::before { background: var(--accent); }
+  .stat-card:nth-child(2)::before { background: var(--accent3); }
+  .stat-card:nth-child(3)::before { background: var(--gold); }
+  .stat-card:nth-child(4)::before { background: var(--accent2); }
+
+  .stat-label {
+    font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 8px;
+  }
+  .stat-value {
+    font-size: 24px; font-weight: 800; line-height: 1;
+    font-family: var(--font-mono);
+  }
+  .stat-sub { font-size: 11px; color: var(--muted); margin-top: 4px; font-family: var(--font-mono); }
+
+  /* ── Chart Section ── */
+  .chart-section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+  }
+
+  .chart-header {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    margin-bottom: 20px;
+  }
+
+  .chart-title { font-size: 18px; font-weight: 800; }
+  .chart-subtitle { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  .filter-tabs {
+    display: flex; gap: 6px;
+  }
+  .filter-tab {
+    padding: 5px 14px; font-size: 12px; font-family: var(--font-mono);
+    background: transparent; border: 1px solid var(--border);
+    color: var(--muted); border-radius: 6px; cursor: pointer;
+    transition: all 0.15s;
+  }
+  .filter-tab:hover { border-color: var(--accent); color: var(--text); }
+  .filter-tab.active {
+    background: var(--accent); color: var(--bg);
+    border-color: var(--accent); font-weight: 700;
+  }
+
+  .chart-canvas-wrap { position: relative; height: 280px; }
+
+  /* ── Bottom Row ── */
+  .bottom-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+  }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+
+  .panel-title {
+    font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 16px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .panel-title::after {
+    content: ''; flex: 1; height: 1px; background: var(--border);
+  }
+
+  .gainer-item {
+    display: flex; align-items: center;
+    padding: 8px 0; border-bottom: 1px solid var(--border);
+  }
+  .gainer-item:last-child { border-bottom: none; }
+
+  .rank-badge {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--border); display: flex; align-items: center;
+    justify-content: center; font-size: 10px; font-weight: 700;
+    margin-right: 10px; flex-shrink: 0;
+  }
+
+  .gainer-sym {
+    font-family: var(--font-mono); font-size: 13px; font-weight: 700;
+    flex: 1;
+  }
+  .gainer-name { font-size: 10px; color: var(--muted); }
+  .gainer-return {
+    font-family: var(--font-mono); font-size: 13px; font-weight: 700;
+    padding: 3px 8px; border-radius: 5px;
+  }
+  .gainer-return.pos { background: rgba(0,229,160,0.12); color: var(--accent); }
+  .gainer-return.neg { background: rgba(255,107,107,0.12); color: var(--accent2); }
+
+  /* ── Compare Section ── */
+  .compare-section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+  }
+
+  .compare-controls {
+    display: flex; gap: 12px; align-items: center; margin-bottom: 20px; flex-wrap: wrap;
+  }
+
+  select, button {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-family: var(--font-mono); font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    outline: none;
+  }
+  select:focus, select:hover { border-color: var(--accent); }
+  button.cta {
+    background: var(--accent); color: var(--bg);
+    font-weight: 700; border-color: var(--accent);
+  }
+  button.cta:hover { opacity: 0.85; }
+
+  .corr-badge {
+    padding: 4px 12px; border-radius: 20px;
+    font-family: var(--font-mono); font-size: 12px; font-weight: 700;
+    background: rgba(91,138,247,0.15); color: var(--accent3);
+    border: 1px solid rgba(91,138,247,0.3);
+  }
+
+  /* ── Sentiment Bar ── */
+  .sentiment-bar-wrap {
+    margin-top: 16px;
+  }
+  .sentiment-label-row {
+    display: flex; justify-content: space-between;
+    font-size: 11px; color: var(--muted); margin-bottom: 6px;
+    font-family: var(--font-mono);
+  }
+  .sentiment-bar-bg {
+    height: 8px; border-radius: 99px;
+    background: linear-gradient(to right, var(--accent2), var(--gold), var(--accent));
+    position: relative; overflow: hidden;
+  }
+  .sentiment-needle {
+    position: absolute; top: -4px; width: 16px; height: 16px;
+    background: white; border-radius: 50%;
+    border: 2px solid var(--bg);
+    box-shadow: 0 0 6px rgba(255,255,255,0.5);
+    transition: left 1s cubic-bezier(.22,.97,.67,1.2);
+    transform: translateX(-50%);
+  }
+
+  /* ── Loading ── */
+  .loader {
+    display: flex; align-items: center; justify-content: center;
+    height: 200px; color: var(--muted); font-family: var(--font-mono);
+    font-size: 13px; gap: 8px;
+  }
+  .spinner {
+    width: 16px; height: 16px; border: 2px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Volatility Bar ── */
+  .vol-row {
+    display: flex; align-items: center; gap: 10px; margin-top: 4px;
+  }
+  .vol-bar-bg {
+    flex: 1; height: 4px; border-radius: 99px; background: var(--border);
+    overflow: hidden;
+  }
+  .vol-bar-fill {
+    height: 100%; border-radius: 99px;
+    transition: width 0.8s cubic-bezier(.22,.97,.67,1.2);
+  }
+  .vol-score { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+
+  /* ── Responsive ── */
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { display: none; }
+    .stats-row { grid-template-columns: 1fr 1fr; }
+    .bottom-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Market<span>Pulse</span></div>
+  <div class="header-right">
+    <span><span class="live-dot"></span>Live NSE Data</span>
+    <span id="clock">--:--:--</span>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- Sidebar -->
+  <aside id="sidebar">
+    <div class="sidebar-title">NSE Companies</div>
+    <div id="company-list">
+      <div class="loader"><div class="spinner"></div> Loading...</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main>
+    <!-- Stats Row -->
+    <div class="stats-row" id="stats-row">
+      <div class="stat-card" id="sc-price">
+        <div class="stat-label">Current Price</div>
+        <div class="stat-value" id="sv-price">—</div>
+        <div class="stat-sub" id="sv-return">Daily Return</div>
+      </div>
+      <div class="stat-card" id="sc-52h">
+        <div class="stat-label">52-Week High</div>
+        <div class="stat-value" id="sv-high">—</div>
+        <div class="stat-sub" id="sv-low">Low: —</div>
+      </div>
+      <div class="stat-card" id="sc-avg">
+        <div class="stat-label">Avg Close (52W)</div>
+        <div class="stat-value" id="sv-avg">—</div>
+        <div class="stat-sub">Annual average</div>
+      </div>
+      <div class="stat-card" id="sc-vol">
+        <div class="stat-label">Volatility Score</div>
+        <div class="stat-value" id="sv-vol">—</div>
+        <div class="vol-row">
+          <div class="vol-bar-bg"><div class="vol-bar-fill" id="vol-fill" style="width:0%"></div></div>
+          <span class="vol-score" id="vol-label">—</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Price Chart -->
+    <div class="chart-section">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title" id="chart-title">Select a company</div>
+          <div class="chart-subtitle" id="chart-sub">Click any company on the left to load data</div>
+        </div>
+        <div class="filter-tabs" id="filter-tabs">
+          <button class="filter-tab" data-days="30">30D</button>
+          <button class="filter-tab active" data-days="90">90D</button>
+          <button class="filter-tab" data-days="180">180D</button>
+          <button class="filter-tab" data-days="365">1Y</button>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap" id="price-chart-wrap">
+        <div class="loader"><div class="spinner"></div> Waiting for selection...</div>
+      </div>
+    </div>
+
+    <!-- Bottom: Gainers/Losers + Sentiment -->
+    <div class="bottom-row">
+      <div class="panel">
+        <div class="panel-title">Top Gainers</div>
+        <div id="gainers-list"><div class="loader"><div class="spinner"></div></div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Top Losers</div>
+        <div id="losers-list"><div class="loader"><div class="spinner"></div></div></div>
+      </div>
+    </div>
+
+    <!-- Market Sentiment -->
+    <div class="panel" id="sentiment-panel">
+      <div class="panel-title">Market Sentiment Index</div>
+      <div style="font-size:28px;font-weight:800;font-family:var(--font-mono)" id="sentiment-val">—</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:3px" id="sentiment-lbl">Loading market mood...</div>
+      <div class="sentiment-bar-wrap">
+        <div class="sentiment-label-row"><span>Bearish</span><span>Neutral</span><span>Bullish</span></div>
+        <div class="sentiment-bar-bg"><div class="sentiment-needle" id="sentiment-needle" style="left:50%"></div></div>
+      </div>
+    </div>
+
+    <!-- Compare Section -->
+    <div class="compare-section">
+      <div class="panel-title">Stock Comparison</div>
+      <div class="compare-controls">
+        <select id="cmp1"></select>
+        <span style="color:var(--muted);font-size:12px">vs</span>
+        <select id="cmp2"></select>
+        <select id="cmp-days">
+          <option value="30">30 days</option>
+          <option value="90" selected>90 days</option>
+          <option value="180">180 days</option>
+        </select>
+        <button class="cta" onclick="runCompare()">Compare →</button>
+        <span class="corr-badge" id="corr-badge" style="display:none"></span>
+      </div>
+      <div class="chart-canvas-wrap" id="compare-chart-wrap">
+        <div class="loader">Choose two stocks and click Compare</div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+const API = '';  // same origin
+let currentSymbol = null;
+let currentDays = 90;
+let priceChart = null;
+let compareChart = null;
+
+// ── Clock ─────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleTimeString('en-IN', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+setInterval(updateClock, 1000); updateClock();
+
+// ── Fade in stat cards ─────────────────────────
+function animateCards() {
+  document.querySelectorAll('.stat-card').forEach((c, i) => {
+    setTimeout(() => c.classList.add('visible'), i * 80);
+  });
+}
+
+// ── Load Companies ─────────────────────────────
+async function loadCompanies() {
+  const res = await fetch(`${API}/companies`);
+  const companies = await res.json();
+  const list = document.getElementById('company-list');
+  list.innerHTML = '';
+  companies.forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'company-item';
+    el.dataset.sym = c.symbol;
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="company-sym">${c.symbol}</span>
+        <span class="company-return" id="cr-${c.symbol}">—</span>
+      </div>
+      <span class="company-name-sm">${c.name}</span>`;
+    el.addEventListener('click', () => selectCompany(c.symbol));
+    list.appendChild(el);
+  });
+
+  // Populate compare selects
+  const s1 = document.getElementById('cmp1');
+  const s2 = document.getElementById('cmp2');
+  companies.forEach((c, i) => {
+    s1.innerHTML += `<option value="${c.symbol}">${c.symbol} — ${c.name}</option>`;
+    s2.innerHTML += `<option value="${c.symbol}" ${i===1?'selected':''}>${c.symbol} — ${c.name}</option>`;
+  });
+
+  // Load sidebar returns in background
+  companies.forEach(c => loadSidebarReturn(c.symbol));
+
+  // Auto-select first
+  selectCompany(companies[0].symbol);
+}
+
+async function loadSidebarReturn(sym) {
+  try {
+    const res = await fetch(`${API}/data/${sym}?days=2`);
+    const d = await res.json();
+    if (d.data && d.data.length) {
+      const last = d.data[d.data.length - 1];
+      const ret = parseFloat(last.daily_return);
+      const el = document.getElementById(`cr-${sym}`);
+      if (el) {
+        el.textContent = (ret >= 0 ? '+' : '') + ret.toFixed(2) + '%';
+        el.style.color = ret >= 0 ? 'var(--accent)' : 'var(--accent2)';
+      }
+    }
+  } catch(e) {}
+}
+
+// ── Select Company ─────────────────────────────
+async function selectCompany(sym) {
+  currentSymbol = sym;
+  document.querySelectorAll('.company-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.sym === sym);
+  });
+
+  // Reset stats
+  ['sv-price','sv-high','sv-avg','sv-vol'].forEach(id => {
+    document.getElementById(id).textContent = '…';
+  });
+
+  document.getElementById('chart-title').textContent = sym;
+  document.getElementById('chart-sub').textContent = 'Fetching data...';
+  document.getElementById('price-chart-wrap').innerHTML =
+    '<div class="loader"><div class="spinner"></div> Loading chart…</div>';
+
+  await Promise.all([loadSummary(sym), loadChart(sym, currentDays)]);
+  animateCards();
+}
+
+// ── Summary ────────────────────────────────────
+async function loadSummary(sym) {
+  try {
+    const res = await fetch(`${API}/summary/${sym}`);
+    const d = await res.json();
+    document.getElementById('sv-price').textContent = '₹' + d.current_price.toLocaleString('en-IN');
+    document.getElementById('sv-high').textContent = '₹' + d.week52_high.toLocaleString('en-IN');
+    document.getElementById('sv-low').textContent = 'Low: ₹' + d.week52_low.toLocaleString('en-IN');
+    document.getElementById('sv-avg').textContent = '₹' + d.avg_close_52w.toLocaleString('en-IN');
+    document.getElementById('sv-vol').textContent = d.volatility_score;
+
+    const pct = d.volatility_score;
+    const fill = document.getElementById('vol-fill');
+    fill.style.width = pct + '%';
+    fill.style.background = pct > 66 ? 'var(--accent2)' : pct > 33 ? 'var(--gold)' : 'var(--accent)';
+    document.getElementById('vol-label').textContent = d.volatility_label;
+
+    document.getElementById('chart-sub').textContent =
+      `${d.company} · ${d.sector} · Best day: +${d.best_day_return_pct}%  Worst: ${d.worst_day_return_pct}%`;
+  } catch(e) {
+    console.error('Summary error', e);
+  }
+}
+
+// ── Price Chart ────────────────────────────────
+async function loadChart(sym, days) {
+  currentDays = days;
+  document.querySelectorAll('.filter-tab').forEach(t => {
+    t.classList.toggle('active', parseInt(t.dataset.days) === days);
+  });
+  try {
+    const res = await fetch(`${API}/data/${sym}?days=${days}`);
+    const d = await res.json();
+    const dates = d.data.map(r => r.date);
+    const closes = d.data.map(r => r.close);
+    const ma7 = d.data.map(r => r.ma7);
+
+    const wrap = document.getElementById('price-chart-wrap');
+    wrap.innerHTML = '<canvas id="price-canvas"></canvas>';
+
+    if (priceChart) { priceChart.destroy(); }
+
+    const ctx = document.getElementById('price-canvas').getContext('2d');
+
+    const gradient = ctx.createLinearGradient(0, 0, 0, 280);
+    gradient.addColorStop(0, 'rgba(0,229,160,0.25)');
+    gradient.addColorStop(1, 'rgba(0,229,160,0)');
+
+    priceChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: dates,
+        datasets: [
+          {
+            label: 'Close Price',
+            data: closes,
+            borderColor: '#00e5a0',
+            borderWidth: 2,
+            backgroundColor: gradient,
+            fill: true,
+            tension: 0.3,
+            pointRadius: 0,
+            pointHoverRadius: 5,
+            pointHoverBackgroundColor: '#00e5a0',
+          },
+          {
+            label: '7-Day MA',
+            data: ma7,
+            borderColor: 'rgba(245,197,66,0.7)',
+            borderWidth: 1.5,
+            borderDash: [4, 3],
+            fill: false,
+            tension: 0.3,
+            pointRadius: 0,
+          }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            labels: { color: '#5a6277', font: { family: 'Space Mono', size: 11 }, boxWidth: 20 }
+          },
+          tooltip: {
+            backgroundColor: '#161a22',
+            borderColor: '#1e2430',
+            borderWidth: 1,
+            titleColor: '#e8eaf0',
+            bodyColor: '#5a6277',
+            titleFont: { family: 'Space Mono', weight: 'bold' },
+            callbacks: {
+              label: ctx => `  ₹${ctx.parsed.y?.toLocaleString('en-IN') ?? '—'}`
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { color: 'rgba(30,36,48,0.8)' },
+            ticks: {
+              color: '#5a6277', font: { family: 'Space Mono', size: 10 },
+              maxTicksLimit: 8,
+              maxRotation: 0,
+            }
+          },
+          y: {
+            grid: { color: 'rgba(30,36,48,0.8)' },
+            ticks: {
+              color: '#5a6277', font: { family: 'Space Mono', size: 10 },
+              callback: v => '₹' + v.toLocaleString('en-IN'),
+            }
+          }
+        }
+      }
+    });
+  } catch(e) {
+    document.getElementById('price-chart-wrap').innerHTML =
+      `<div class="loader" style="color:var(--accent2)">Failed to load data for ${sym}</div>`;
+  }
+}
+
+// ── Filter Tabs ────────────────────────────────
+document.querySelectorAll('.filter-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    if (currentSymbol) loadChart(currentSymbol, parseInt(tab.dataset.days));
+  });
+});
+
+// ── Gainers / Losers ───────────────────────────
+async function loadGainersLosers() {
+  try {
+    const res = await fetch(`${API}/gainers-losers`);
+    const d = await res.json();
+
+    function renderList(items, containerId) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = items.map((item, i) => {
+        const ret = item.daily_return_pct;
+        const pos = ret >= 0;
+        return `<div class="gainer-item">
+          <div class="rank-badge">${i+1}</div>
+          <div style="flex:1">
+            <div class="gainer-sym">${item.symbol}</div>
+            <div class="gainer-name">${item.company}</div>
+          </div>
+          <span class="gainer-return ${pos?'pos':'neg'}">${pos?'+':''}${ret.toFixed(2)}%</span>
+        </div>`;
+      }).join('');
+    }
+    renderList(d.top_gainers, 'gainers-list');
+    renderList(d.top_losers, 'losers-list');
+
+    // Sentiment
+    const s = d.market_sentiment_index;
+    document.getElementById('sentiment-val').textContent = s.toFixed(1) + ' / 100';
+    document.getElementById('sentiment-lbl').textContent = d.sentiment_label + '  — based on composite daily returns';
+    document.getElementById('sentiment-needle').style.left = s + '%';
+  } catch(e) {
+    console.error('Gainers error', e);
+  }
+}
+
+// ── Compare ────────────────────────────────────
+async function runCompare() {
+  const s1 = document.getElementById('cmp1').value;
+  const s2 = document.getElementById('cmp2').value;
+  const days = document.getElementById('cmp-days').value;
+
+  document.getElementById('compare-chart-wrap').innerHTML =
+    '<div class="loader"><div class="spinner"></div> Comparing…</div>';
+  document.getElementById('corr-badge').style.display = 'none';
+
+  try {
+    const res = await fetch(`${API}/compare?symbol1=${s1}&symbol2=${s2}&days=${days}`);
+    const d = await res.json();
+
+    const dates = d.normalized_performance.map(r => r.date);
+    const n1 = d.normalized_performance.map(r => r.norm1);
+    const n2 = d.normalized_performance.map(r => r.norm2);
+
+    const wrap = document.getElementById('compare-chart-wrap');
+    wrap.innerHTML = '<canvas id="compare-canvas"></canvas>';
+
+    if (compareChart) compareChart.destroy();
+    const ctx = document.getElementById('compare-canvas').getContext('2d');
+
+    compareChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: dates,
+        datasets: [
+          {
+            label: s1,
+            data: n1,
+            borderColor: '#00e5a0',
+            borderWidth: 2,
+            fill: false,
+            tension: 0.3,
+            pointRadius: 0,
+          },
+          {
+            label: s2,
+            data: n2,
+            borderColor: '#5b8af7',
+            borderWidth: 2,
+            fill: false,
+            tension: 0.3,
+            pointRadius: 0,
+          }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            labels: { color: '#5a6277', font: { family: 'Space Mono', size: 11 }, boxWidth: 20 }
+          },
+          tooltip: {
+            backgroundColor: '#161a22',
+            borderColor: '#1e2430',
+            borderWidth: 1,
+            titleColor: '#e8eaf0',
+            bodyColor: '#5a6277',
+            callbacks: { label: ctx => `  ${ctx.dataset.label}: ${ctx.parsed.y?.toFixed(1)}` }
+          }
+        },
+        scales: {
+          x: {
+            grid: { color: 'rgba(30,36,48,0.8)' },
+            ticks: { color: '#5a6277', font: { family: 'Space Mono', size: 10 }, maxTicksLimit: 8, maxRotation: 0 }
+          },
+          y: {
+            grid: { color: 'rgba(30,36,48,0.8)' },
+            ticks: { color: '#5a6277', font: { family: 'Space Mono', size: 10 }, callback: v => v.toFixed(0) },
+            title: { display: true, text: 'Normalized (Base = 100)', color: '#5a6277', font: { family: 'Space Mono', size: 10 } }
+          }
+        }
+      }
+    });
+
+    const badge = document.getElementById('corr-badge');
+    badge.textContent = `Correlation: ${d.correlation}  (${d.correlation_label})`;
+    badge.style.display = 'inline';
+  } catch(e) {
+    document.getElementById('compare-chart-wrap').innerHTML =
+      `<div class="loader" style="color:var(--accent2)">Compare failed — try again</div>`;
+  }
+}
+
+// ── Init ───────────────────────────────────────
+loadCompanies();
+loadGainersLosers();
+</script>
+</body>
+</html>
